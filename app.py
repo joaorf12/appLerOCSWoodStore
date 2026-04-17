@@ -1,74 +1,157 @@
 import streamlit as st
 import re
+import pandas as pd
+import tkinter as tk
+from tkinter import filedialog
 from collections import defaultdict
+from PyPDF2 import PdfReader
 from datetime import datetime
 
-st.set_page_config(page_title="Checklist de Produtos", page_icon="✅")
+st.set_page_config(page_title="Processador Unificado", layout="wide")
 
-st.title("📦 Extrator e Checklist")
+st.title("📦 Sistema de Resumo de Pedidos")
 
-# Inicializa o estado da lista se não existir
-if 'produtos_processados' not in st.session_state:
-    st.session_state.produtos_processados = {}
+# --- FUNÇÕES TÉCNICAS ---
 
-# Entrada de texto
-texto_input = st.text_area("Cole a lista aqui:", height=150)
-tipo_ordenacao = st.selectbox("Ordenar por:", ["Quantidade (Maior)", "Alfabética"])
+def selecionar_arquivo():
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes('-topmost', True)
+    caminho = filedialog.askopenfilename(filetypes=[("Arquivos PDF", "*.pdf")])
+    root.destroy()
+    return caminho
 
-if st.button("Processar e Gerar Lista"):
-    if texto_input.strip():
-        produtos = defaultdict(int)
-        ultima_qtd = 0
+def extrair_produtos_de_texto(texto):
+    """Lógica original de soma para blocos de texto ou colagem manual"""
+    produtos = defaultdict(int)
+    ultima_qtd = 0
+    linhas = texto.splitlines()
+    
+    for linha in linhas:
+        linha = linha.strip()
+        # Caso 1x PRODUTO
+        match = re.search(r'(\d+)x\s*([A-Za-z0-9_\-]+)', linha)
+        if match:
+            qtd = int(match.group(1))
+            item = match.group(2)
+            produtos[item] += qtd
+            ultima_qtd = qtd
+        # Caso + PRODUTO
+        elif linha.startswith('+'):
+            item_plus = re.sub(r'\+|(NF:.*)|(Volumes:.*)', '', linha).strip()
+            if item_plus:
+                produtos[item_plus] += ultima_qtd
+    return produtos
 
-        for linha in texto_input.splitlines():
-            linha = linha.strip()
-            match = re.match(r'(\d+)x\s*([A-Za-z0-9_\-]+)', linha)
-            if match:
-                qtd = int(match.group(1))
-                produto = match.group(2)
-                produtos[produto] += qtd
-                ultima_qtd = qtd
-                continue
+def processar_pdf_em_blocos(caminho):
+    reader = PdfReader(caminho)
+    texto_completo = "\n".join([p.extract_text() for p in reader.pages])
+    
+    # Divide por OC
+    blocos = re.split(r'(?=OC\s+\d+)', texto_completo)
+    lista_final = []
+    
+    for bloco in blocos:
+        if not bloco.strip(): continue
+        match_oc = re.search(r'OC\s+(\d+)', bloco)
+        if match_oc:
+            id_oc = match_oc.group(1)
+            # Extrai itens apenas para o resumo da tabela
+            dicionario_itens = extrair_produtos_de_texto(bloco)
+            resumo_itens = " | ".join([f"{q}x {p}" for p, q in dicionario_itens.items()])
+            
+            lista_final.append({
+                "Selecionar": False,
+                "OC": id_oc,
+                "Pedido": resumo_itens,
+                "Conteudo_Bruto": bloco
+            })
+    return lista_final
 
-            match_plus = re.match(r'\+\s*([A-Za-z0-9_\-]+)', linha)
-            if match_plus:
-                produto = match_plus.group(1)
-                produtos[produto] += ultima_qtd
+# --- INTERFACE PRINCIPAL ---
 
-        # Ordenação
-        if tipo_ordenacao == "Alfabética":
-            st.session_state.produtos_processados = dict(sorted(produtos.items()))
+if 'resumo_final' not in st.session_state:
+    st.session_state.resumo_final = {}
+
+tab1, tab2 = st.tabs(["📄 Importar PDF (Seleção por OC)", "📝 Colar Texto Manual"])
+
+# --- ABA 1: PDF ---
+with tab1:
+    st.subheader("Processamento Inteligente por PDF")
+    if st.button("🔍 Localizar PDF no Computador"):
+        caminho = selecionar_arquivo()
+        if caminho:
+            st.session_state.dados_ocs = processar_pdf_em_blocos(caminho)
+            st.success(f"{len(st.session_state.dados_ocs)} OCs encontradas no PDF!")
+
+    if 'dados_ocs' in st.session_state and st.session_state.dados_ocs:
+        df_ocs = pd.DataFrame(st.session_state.dados_ocs)
+        
+        edited_df = st.data_editor(
+            df_ocs[["Selecionar", "OC", "Pedido"]],
+            column_config={
+                "Selecionar": st.column_config.CheckboxColumn(default=False),
+                "OC": st.column_config.TextColumn("Nº OC", width="small"),
+                "Pedido": st.column_config.TextColumn("Conteúdo do Pedido", width="large"),
+            },
+            disabled=["OC", "Pedido"],
+            hide_index=True,
+            use_container_width=True,
+            key="editor_pdf"
+        )
+
+        if st.button("⚙️ Somar OCs Selecionadas"):
+            selecionados = edited_df[edited_df["Selecionar"] == True].index
+            if len(selecionados) == 0:
+                st.warning("Selecione pelo menos uma OC.")
+            else:
+                texto_total_selecionado = ""
+                for idx in selecionados:
+                    texto_total_selecionado += st.session_state.dados_ocs[idx]["Conteudo_Bruto"] + "\n"
+                
+                resultado = extrair_produtos_de_texto(texto_total_selecionado)
+                st.session_state.resumo_final = dict(sorted(resultado.items(), key=lambda x: x[1], reverse=True))
+
+# --- ABA 2: TEXTO MANUAL ---
+with tab2:
+    st.subheader("Colagem de Texto Direta")
+    texto_manual = st.text_area("Cole aqui as informações dos pedidos:", height=300, placeholder="Ex: 2x PRODUTO-A\n+ PRODUTO-B")
+    
+    if st.button("🚀 Processar Texto Colado"):
+        if texto_manual.strip():
+            resultado = extrair_produtos_de_texto(texto_manual)
+            st.session_state.resumo_final = dict(sorted(resultado.items(), key=lambda x: x[1], reverse=True))
+            st.success("Texto processado!")
         else:
-            st.session_state.produtos_processados = dict(sorted(produtos.items(), key=lambda x: x[1], reverse=True))
-    else:
-        st.warning("Cole o texto primeiro!")
+            st.error("Área de texto vazia.")
 
+# --- RESULTADO COMUM (Aparece para ambos os métodos) ---
 
-# Exibição do Checklist
-if st.session_state.produtos_processados:
-    st.subheader("📝 Checklist de Conferência")
-    st.caption("Marque os itens para riscar da lista:")
-    
-    # Criamos o conteúdo do TXT enquanto exibimos o checklist
-    conteudo_txt = "RESUMO DE PRODUTOS:\n\n"
-    
-    for produto, qtd in st.session_state.produtos_processados.items():
-        # Cria uma chave única para cada checkbox
-        check = st.checkbox(f"{qtd}x {produto}", key=f"check_{produto}")
-        
-        if check:
-            # Se marcado, exibe com estilo riscado (markdown)
-            st.markdown(f"~~{qtd}x {produto}~~ ✅")
-        
-        conteudo_txt += f"{produto}: {qtd}\n"
-
+if st.session_state.resumo_final:
     st.divider()
-
-    # Botão de Download (sempre disponível após processar)
-    nome_arquivo = datetime.now().strftime("%d-%m-%Y_%H-%M") + ".txt"
-    st.download_button(
-        label="📥 Baixar Resumo em .txt",
-        data=conteudo_txt,
-        file_name=nome_arquivo,
-        mime="text/plain"
-    )
+    st.subheader("✅ Checklist e Exportação")
+    
+    txt_saida = "RESUMO DE PRODUTOS:\n\n"
+    
+    col_check, col_down = st.columns([2, 1])
+    
+    with col_check:
+        for p, t in st.session_state.resumo_final.items():
+            # Checkbox para riscar o item
+            if st.checkbox(f"{t}x {p}", key=f"check_{p}"):
+                st.markdown(f"~~{t}x {p}~~ ✅")
+            txt_saida += f"{p}: {t}\n"
+            
+    with col_down:
+        st.info("O arquivo TXT conterá todos os itens somados.")
+        nome_arq = f"resumo_{datetime.now().strftime('%d-%m-%Y_%H-%M')}.txt"
+        st.download_button(
+            label="📥 Baixar Arquivo .txt",
+            data=txt_saida,
+            file_name=nome_arq,
+            mime="text/plain"
+        )
+        if st.button("🗑️ Limpar Tudo"):
+            st.session_state.resumo_final = {}
+            if 'dados_ocs' in st.session_state: del st.session_state.dados_ocs
+            st.rerun()
