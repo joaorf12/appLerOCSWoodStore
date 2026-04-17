@@ -1,0 +1,27 @@
+RESUMO DE PRODUTOS:
+
+O010branco: 4*
+O010mel: 4*
+O002mel: 4*
+B10502mel: 4*
+B10402mel: 3*
+B10501mel: 3*
+B10501branco: 2*
+O002branco: 2*
+B10401branco: 2*
+O002castanho: 2*
+B10401mel: 1*
+B10402branco: 1*
+B10402castanho: 1*
+B10501castanho: 1*
+O010castanho: 1*
+B10502castanho: 1*
+B10502branco: 1*
+
+
+B03901castanho: 1*
+B03902branco: 1*
+B03902castanho: 1*
+O010castanho: 1*
+O002branco: 1*
+O002mel: 1*

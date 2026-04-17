@@ -1,0 +1,36 @@
+RESUMO DE PRODUTOS:
+
+B10402mel: 31
+O002branco: 28
+O010castanho: 23
+O002mel: 23
+B10502mel: 22
+B10501castanho: 21
+B10502castanho: 18
+O002castanho: 15
+B10502branco: 13
+O010branco: 13
+B10402branco: 11
+B10401branco: 10
+C72330branco: 7
+O010mel: 7
+B10402castanho: 6
+B10501mel: 6
+C72346castanho: 5
+B10501branco: 5
+O016branco: 4
+C72330castanho: 4
+C72346branco: 4
+O005castanho: 3
+O005branco: 3
+SRM_ParisVerde: 3
+SRM_ParisOffwhite: 3
+O01046branco: 2
+O00246castanho: 2
+SRM_ParisMarrom: 2
+B10401castanho: 2
+SRM_SofaCamaVenezaOffwhite: 1
+O00246branco: 1
+B10401mel: 1
+BEL-MARIA-MOGNO-colchao90: 1
+O016tabaco: 1
