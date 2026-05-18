@@ -64,6 +64,7 @@ def processar_pdf_em_blocos(caminho):
                 "Selecionar": False,
                 "OC": id_oc,
                 "Pedido": resumo_itens,
+                "Fábrica": "Padrão",  # Nova coluna adicionada na estrutura interna
                 "Conteudo_Bruto": bloco
             })
     return lista_final
@@ -72,6 +73,10 @@ def processar_pdf_em_blocos(caminho):
 
 if 'resumo_final' not in st.session_state:
     st.session_state.resumo_final = {}
+if 'projearte_ocs' not in st.session_state:
+    st.session_state.projearte_ocs = []
+if 'movezen_ocs' not in st.session_state:
+    st.session_state.movezen_ocs = []
 
 tab1, tab2 = st.tabs(["📄 Importar PDF (Seleção por OC)", "📝 Colar Texto Manual"])
 
@@ -87,12 +92,19 @@ with tab1:
     if 'dados_ocs' in st.session_state and st.session_state.dados_ocs:
         df_ocs = pd.DataFrame(st.session_state.dados_ocs)
         
+        # Exibindo a tabela com o seletor de Fábricas adicionado
         edited_df = st.data_editor(
-            df_ocs[["Selecionar", "OC", "Pedido"]],
+            df_ocs[["Selecionar", "OC", "Pedido", "Fábrica"]],
             column_config={
                 "Selecionar": st.column_config.CheckboxColumn(default=False),
                 "OC": st.column_config.TextColumn("Nº OC", width="small"),
                 "Pedido": st.column_config.TextColumn("Conteúdo do Pedido", width="large"),
+                "Fábrica": st.column_config.SelectboxColumn(
+                    "Fábrica / Variação",
+                    options=["Padrão", "Projearte", "Movezen"],
+                    default="Padrão",
+                    width="medium"
+                )
             },
             disabled=["OC", "Pedido"],
             hide_index=True,
@@ -101,16 +113,29 @@ with tab1:
         )
 
         if st.button("⚙️ Somar OCs Selecionadas"):
-            selecionados = edited_df[edited_df["Selecionar"] == True].index
+            selecionados = edited_df[edited_df["Selecionar"] == True]
             if len(selecionados) == 0:
                 st.warning("Selecione pelo menos uma OC.")
             else:
                 texto_total_selecionado = ""
-                for idx in selecionados:
+                projearte_temp = []
+                movezen_temp = []
+                
+                for idx, row in selecionados.iterrows():
                     texto_total_selecionado += st.session_state.dados_ocs[idx]["Conteudo_Bruto"] + "\n"
+                    
+                    # Separa o número da OC com base na escolha da Fábrica
+                    if row["Fábrica"] == "Projearte":
+                        projearte_temp.append(row["OC"])
+                    elif row["Fábrica"] == "Movezen":
+                        movezen_temp.append(row["OC"])
                 
                 resultado = extrair_produtos_de_texto(texto_total_selecionado)
                 st.session_state.resumo_final = dict(sorted(resultado.items(), key=lambda x: x[1], reverse=True))
+                
+                # Salva as listas categorizadas na sessão para exportação
+                st.session_state.projearte_ocs = projearte_temp
+                st.session_state.movezen_ocs = movezen_temp
 
 # --- ABA 2: TEXTO MANUAL ---
 with tab2:
@@ -121,6 +146,9 @@ with tab2:
         if texto_manual.strip():
             resultado = extrair_produtos_de_texto(texto_manual)
             st.session_state.resumo_final = dict(sorted(resultado.items(), key=lambda x: x[1], reverse=True))
+            # Reseta as fábricas já que o texto colado manualmente não possui OCs estruturadas
+            st.session_state.projearte_ocs = []
+            st.session_state.movezen_ocs = []
             st.success("Texto processado!")
         else:
             st.error("Área de texto vazia.")
@@ -142,8 +170,23 @@ if st.session_state.resumo_final:
                 st.markdown(f"~~{t}x {p}~~ ✅")
             txt_saida += f"{p}: {t}\n"
             
+    # Lógica para adicionar o bloco extra de fábricas terceirizadas no TXT
+    if st.session_state.projearte_ocs or st.session_state.movezen_ocs:
+        txt_saida += "\n" + "="*40 + "\n"
+        txt_saida += "MONITORAMENTO DE ORDENS (FÁBRICAS TERCEIRIZADAS):\n"
+        
+        if st.session_state.projearte_ocs:
+            txt_saida += f"\n▶ PROJEARTE OCs:\n"
+            txt_saida += ", ".join(st.session_state.projearte_ocs) + "\n"
+            
+        if st.session_state.movezen_ocs:
+            txt_saida += f"\n▶ MOVEZEN OCs:\n"
+            txt_saida += ", ".join(st.session_state.movezen_ocs) + "\n"
+            
+        txt_saida += "="*40 + "\n"
+            
     with col_down:
-        st.info("O arquivo TXT conterá todos os itens somados.")
+        st.info("O arquivo TXT conterá todos os itens somados e as divisões por fornecedores no rodapé (se houver).")
         nome_arq = f"resumo_{datetime.now().strftime('%d-%m-%Y_%H-%M')}.txt"
         st.download_button(
             label="📥 Baixar Arquivo .txt",
@@ -153,5 +196,7 @@ if st.session_state.resumo_final:
         )
         if st.button("🗑️ Limpar Tudo"):
             st.session_state.resumo_final = {}
+            st.session_state.projearte_ocs = []
+            st.session_state.movezen_ocs = []
             if 'dados_ocs' in st.session_state: del st.session_state.dados_ocs
             st.rerun()
