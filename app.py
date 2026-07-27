@@ -22,6 +22,14 @@ if 'projearte_ocs' not in st.session_state:
     st.session_state.projearte_ocs = []
 if 'movezen_ocs' not in st.session_state:
     st.session_state.movezen_ocs = []
+if 'fabrika_ocs' not in st.session_state:
+    st.session_state.fabrika_ocs = []
+if 'casa_do_bosque_ocs' not in st.session_state:
+    st.session_state.casa_do_bosque_ocs = []
+if 'itens_oc_atual' not in st.session_state:
+    st.session_state.itens_oc_atual = []
+if 'mostrar_popup_manual' not in st.session_state:
+    st.session_state.mostrar_popup_manual = False
 if 'texto_acumulado' not in st.session_state:
     st.session_state.texto_acumulado = ""
 if 'manuais_adicionados' not in st.session_state:
@@ -92,54 +100,132 @@ def processar_pdf_em_blocos(caminho):
 # --- LÓGICA DO POPUP (DIALOG) ---
 @st.dialog("Adicionar OCs Manuais")
 def popup_adicionar_manual():
+    PRODUTOS = [
+        "B10501", "B10502",
+        "B10401", "B10402",
+        "C72330", "C72346",
+        "O005", "O016",
+        "B03901", "B03902",
+        "B14201", "B14202"
+    ]
+
+    AUXILIARES = [
+        "Nenhum",
+        "O002",
+        "O00246",
+        "O010",
+        "O01046"
+    ]
+
+    CORES = {
+        "Branco": "branco",
+        "Castanho": "castanho",
+        "Mel": "mel",
+        "Tabaco": "tabaco"
+    }
+    
     st.info("Adicione itens que não estão no PDF ou revise a fila abaixo antes de gerar o resumo.")
 
     if 'lista_pre_visualizacao' not in st.session_state:
         st.session_state.lista_pre_visualizacao = []
-    
+
+    # --- DADOS DA OC (ficam fora do form para persistir enquanto vários produtos são adicionados) ---
+    col1, col2 = st.columns(2)
+    with col1:
+        nova_oc = st.text_input("Nº da OC (Opcional)", key="input_nova_oc")
+    with col2:
+        nova_fabrica = st.selectbox(
+            "Fábrica",
+            ["Padrão", "Projearte", "Movezen", "Fabrika", "Casa do Bosque"],
+            key="input_nova_fabrica"
+        )
+
+    st.markdown("##### ➕ Adicionar produto a esta OC")
+
     with st.form("form_manual", clear_on_submit=True):
-        col1, col2 = st.columns([1, 2])
-        with col1:
-            nova_oc = st.text_input("Nº da OC (Opcional)")
-            nova_fabrica = st.selectbox("Fábrica / Variação", ["Padrão", "Projearte", "Movezen"])
-        with col2:
-            st.code(
-                "Exemplo:\n2x B104mel\n+ O010mel",
-                language="text"
+
+        col3, col4 = st.columns(2)
+
+        with col3:
+            quantidade = st.number_input(
+                "Quantidade",
+                min_value=1,
+                value=1
             )
-            novos_produtos = st.text_area("Produtos", height=100)
-            
-        btn_adicionar = st.form_submit_button("➕ Adicionar à Fila")
-        
-    if btn_adicionar:
-        if novos_produtos.strip():
-            # Estrutura e salva o item manual associando-o diretamente à fábrica escolhida
+
+            produto = st.selectbox(
+                "Produto",
+                PRODUTOS
+            )
+
+        with col4:
+            cor = st.selectbox(
+                "Cor",
+                list(CORES.keys())
+            )
+
+            auxiliar = st.selectbox(
+                "Auxiliar",
+                AUXILIARES
+            )
+
+        btn_add_produto = st.form_submit_button("➕ Adicionar Produto")
+
+    if btn_add_produto:
+        cor_sigla = CORES[cor]
+
+        st.session_state.itens_oc_atual.append(f"{quantidade}x {produto}{cor_sigla}")
+        if auxiliar != "Nenhum":
+            st.session_state.itens_oc_atual.append(f"+ {auxiliar}{cor_sigla}")
+
+        st.rerun()
+
+    # --- PRODUTOS JÁ ADICIONADOS A ESTA OC, AINDA NÃO SALVOS NA FILA ---
+    if st.session_state.itens_oc_atual:
+        st.write("**Produtos nesta OC (ainda não salvos na fila):**")
+        st.code("\n".join(st.session_state.itens_oc_atual))
+
+        col5, col6 = st.columns(2)
+        with col5:
+            btn_salvar_oc = st.button("💾 Salvar OC na Fila", type="primary", use_container_width=True)
+        with col6:
+            if st.button("🗑️ Limpar produtos desta OC", use_container_width=True):
+                st.session_state.itens_oc_atual = []
+                st.rerun()
+
+        if btn_salvar_oc:
+            novos_produtos = "\n".join(st.session_state.itens_oc_atual)
+
             st.session_state.manuais_adicionados.append({
                 "oc": nova_oc.strip(),
                 "fabrica": nova_fabrica,
-                "produtos_texto": novos_produtos.strip()
+                "produtos_texto": novos_produtos
             })
-            
+
             # Adiciona a OC na lista para exibição de texto posterior
             if nova_oc.strip():
                 if nova_fabrica == "Projearte":
                     st.session_state.projearte_ocs.append(nova_oc.strip())
                 elif nova_fabrica == "Movezen":
                     st.session_state.movezen_ocs.append(nova_oc.strip())
-            
+                elif nova_fabrica == "Fabrika":
+                    st.session_state.fabrika_ocs.append(nova_oc.strip())
+                elif nova_fabrica == "Casa do Bosque":
+                    st.session_state.casa_do_bosque_ocs.append(nova_oc.strip())
+
             # Formata os produtos para exibição linear amigável na tabela de conferência
             itens_formatados = novos_produtos.strip().replace('\n', ' | ')
             label_oc = nova_oc.strip() if nova_oc.strip() else "Sem OC"
-            
+
             st.session_state.lista_pre_visualizacao.append({
                 "Nº OC": label_oc,
                 "Fábrica": nova_fabrica,
                 "Produtos Adicionados": itens_formatados
             })
-            
-            st.success("Itens adicionados! Pode inserir mais ou finalizar.")
-        else:
-            st.error("O campo de Produtos não pode estar vazio.")
+
+            st.session_state.itens_oc_atual = []
+            st.success("OC adicionada à fila! Pode inserir outra OC ou finalizar.")
+            st.rerun()
 
     # --- LISTA DE VERIFICAÇÃO DENTRO DO POPUP ---
     if st.session_state.lista_pre_visualizacao:
@@ -152,9 +238,12 @@ def popup_adicionar_manual():
         if st.button("⚠️ Limpar Apenas Inserções Manuais"):
             st.session_state.lista_pre_visualizacao = []
             st.session_state.manuais_adicionados = []
+            st.session_state.itens_oc_atual = []
             # Reconstrói a lista original do PDF puro limpando as marcas manuais
             st.session_state.projearte_ocs = [item["OC"] for item in st.session_state.pdf_linhas_selecionadas if item["Fábrica"] == "Projearte"]
             st.session_state.movezen_ocs = [item["OC"] for item in st.session_state.pdf_linhas_selecionadas if item["Fábrica"] == "Movezen"]
+            st.session_state.fabrika_ocs = [item["OC"] for item in st.session_state.pdf_linhas_selecionadas if item["Fábrica"] == "Fabrika"]
+            st.session_state.casa_do_bosque_ocs = [item["OC"] for item in st.session_state.pdf_linhas_selecionadas if item["Fábrica"] == "Casa do Bosque"]
             st.rerun()
 
     st.divider()
@@ -164,6 +253,8 @@ def popup_adicionar_manual():
         pool_padrao = defaultdict(int)
         pool_projearte = defaultdict(int)
         pool_movezen = defaultdict(int)
+        pool_fabrika = defaultdict(int)
+        pool_casa_do_bosque = defaultdict(int)
         
         # 1. Processa tudo o que veio marcado na tabela do PDF
         for item in st.session_state.pdf_linhas_selecionadas:
@@ -174,6 +265,10 @@ def popup_adicionar_manual():
                     pool_projearte[p] += q
                 elif fabrica == "Movezen":
                     pool_movezen[p] += q
+                elif fabrica == "Fabrika":
+                    pool_fabrika[p] += q
+                elif fabrica == "Casa do Bosque":
+                    pool_casa_do_bosque[p] += q
                 else:
                     pool_padrao[p] += q
                     
@@ -186,6 +281,10 @@ def popup_adicionar_manual():
                     pool_projearte[p] += q
                 elif fabrica == "Movezen":
                     pool_movezen[p] += q
+                elif fabrica == "Fabrika":
+                    pool_fabrika[p] += q
+                elif fabrica == "Casa do Bosque":
+                    pool_casa_do_bosque[p] += q
                 else:
                     pool_padrao[p] += q
                     
@@ -193,8 +292,15 @@ def popup_adicionar_manual():
         st.session_state.resumo_final = dict(sorted(pool_padrao.items(), key=lambda x: x[1], reverse=True))
         st.session_state.resumo_projearte = dict(sorted(pool_projearte.items(), key=lambda x: x[1], reverse=True))
         st.session_state.resumo_movezen = dict(sorted(pool_movezen.items(), key=lambda x: x[1], reverse=True))
-        
+        st.session_state.resumo_fabrika = dict(sorted(pool_fabrika.items(), key=lambda x: x[1], reverse=True))
+        st.session_state.resumo_casa_do_bosque = dict(sorted(pool_casa_do_bosque.items(), key=lambda x: x[1], reverse=True))
+
         st.session_state.lista_pre_visualizacao = []
+        st.session_state.mostrar_popup_manual = False
+        st.rerun()
+
+    if st.button("✖️ Fechar sem gerar resumo", use_container_width=True):
+        st.session_state.mostrar_popup_manual = False
         st.rerun()
 
 # --- INTERFACE PRINCIPAL ---
@@ -221,7 +327,7 @@ with tab1:
                 "Pedido": st.column_config.TextColumn("Conteúdo do Pedido", width="large"),
                 "Fábrica": st.column_config.SelectboxColumn(
                     "Fábrica / Variação",
-                    options=["Padrão", "Projearte", "Movezen"],
+                    options=["Padrão", "Projearte", "Movezen", "Fabrika", "Casa do Bosque"],
                     default="Padrão",
                     width="medium"
                 )
@@ -240,6 +346,8 @@ with tab1:
                 st.session_state.texto_acumulado = ""
                 st.session_state.projearte_ocs = []
                 st.session_state.movezen_ocs = []
+                st.session_state.fabrika_ocs = []
+                st.session_state.casa_do_bosque_ocs = []
                 st.session_state.manuais_adicionados = [] 
                 st.session_state.pdf_linhas_selecionadas = []
                 
@@ -254,8 +362,16 @@ with tab1:
                         st.session_state.projearte_ocs.append(row["OC"])
                     elif row["Fábrica"] == "Movezen":
                         st.session_state.movezen_ocs.append(row["OC"])
+                    elif row["Fábrica"] == "Fabrika":
+                        st.session_state.fabrika_ocs.append(row["OC"])
+                    elif row["Fábrica"] == "Casa do Bosque":
+                        st.session_state.casa_do_bosque_ocs.append(row["OC"])
                 
-                popup_adicionar_manual()
+                st.session_state.mostrar_popup_manual = True
+                st.rerun()
+
+if st.session_state.mostrar_popup_manual:
+    popup_adicionar_manual()
 
 # --- ABA 2: TEXTO MANUAL ---
 with tab2:
@@ -269,8 +385,12 @@ with tab2:
             st.session_state.resumo_final = dict(sorted(resultado.items(), key=lambda x: x[1], reverse=True))
             st.session_state.resumo_projearte = {}
             st.session_state.resumo_movezen = {}
+            st.session_state.resumo_fabrika = {}
+            st.session_state.resumo_casa_do_bosque = {}
             st.session_state.projearte_ocs = []
             st.session_state.movezen_ocs = []
+            st.session_state.fabrika_ocs = []
+            st.session_state.casa_do_bosque_ocs = []
             st.success("Texto processado!")
         else:
             st.error("Área de texto vazia.")
@@ -280,7 +400,9 @@ with tab2:
 has_summary = (
     st.session_state.resumo_final or 
     ('resumo_projearte' in st.session_state and st.session_state.resumo_projearte) or 
-    ('resumo_movezen' in st.session_state and st.session_state.resumo_movezen)
+    ('resumo_movezen' in st.session_state and st.session_state.resumo_movezen) or
+    ('resumo_fabrika' in st.session_state and st.session_state.resumo_fabrika) or
+    ('resumo_casa_do_bosque' in st.session_state and st.session_state.resumo_casa_do_bosque)
 )
 
 if has_summary:
@@ -311,6 +433,26 @@ if has_summary:
                 txt_saida += f"{p}: {t}\n"
             txt_saida += "\n"
             
+        # Bloco da Fabrika
+        if 'resumo_fabrika' in st.session_state and st.session_state.resumo_fabrika:
+            st.markdown("### 🟡 FABRIKA")
+            txt_saida += "FABRIKA:\n"
+            for p, t in st.session_state.resumo_fabrika.items():
+                if st.checkbox(f"{t}x {p}", key=f"check_fabrika_{p}"):
+                    st.markdown(f"~~{t}x {p}~~ ✅")
+                txt_saida += f"{p}: {t}\n"
+            txt_saida += "\n"
+
+        # Bloco da Casa do Bosque
+        if 'resumo_casa_do_bosque' in st.session_state and st.session_state.resumo_casa_do_bosque:
+            st.markdown("### 🟢 CASA DO BOSQUE")
+            txt_saida += "CASA DO BOSQUE:\n"
+            for p, t in st.session_state.resumo_casa_do_bosque.items():
+                if st.checkbox(f"{t}x {p}", key=f"check_casa_do_bosque_{p}"):
+                    st.markdown(f"~~{t}x {p}~~ ✅")
+                txt_saida += f"{p}: {t}\n"
+            txt_saida += "\n"
+            
         # Bloco da Projearte
         if 'resumo_projearte' in st.session_state and st.session_state.resumo_projearte:
             st.markdown("### 🔵 PROJEARTE")
@@ -321,7 +463,7 @@ if has_summary:
                 txt_saida += f"{p}: {t}\n"
             txt_saida += "\n"
             
-        if st.session_state.projearte_ocs or st.session_state.movezen_ocs:
+        if st.session_state.projearte_ocs or st.session_state.movezen_ocs or st.session_state.fabrika_ocs or st.session_state.casa_do_bosque_ocs:
             txt_saida += "="*40 + "\n"
             txt_saida += "MONITORAMENTO DE ORDENS (FÁBRICAS TERCEIRIZADAS):\n"
             
@@ -332,6 +474,14 @@ if has_summary:
             if st.session_state.movezen_ocs:
                 txt_saida += f"\n▶ MOVEZEN OCs:\n"
                 txt_saida += ", ".join(st.session_state.movezen_ocs) + "\n"
+
+            if st.session_state.fabrika_ocs:
+                txt_saida += f"\n▶ FABRIKA OCs:\n"
+                txt_saida += ", ".join(st.session_state.fabrika_ocs) + "\n"
+
+            if st.session_state.casa_do_bosque_ocs:
+                txt_saida += f"\n▶ CASA DO BOSQUE OCs:\n"
+                txt_saida += ", ".join(st.session_state.casa_do_bosque_ocs) + "\n"
                 
             txt_saida += "="*40 + "\n"
             
@@ -348,10 +498,15 @@ if has_summary:
             st.session_state.resumo_final = {}
             st.session_state.resumo_projearte = {}
             st.session_state.resumo_movezen = {}
+            st.session_state.resumo_fabrika = {}
+            st.session_state.resumo_casa_do_bosque = {}
             st.session_state.projearte_ocs = []
             st.session_state.movezen_ocs = []
+            st.session_state.fabrika_ocs = []
+            st.session_state.casa_do_bosque_ocs = []
             st.session_state.texto_acumulado = ""
             st.session_state.manuais_adicionados = []
             st.session_state.pdf_linhas_selecionadas = []
+            st.session_state.itens_oc_atual = []
             if 'dados_ocs' in st.session_state: del st.session_state.dados_ocs
             st.rerun()
